@@ -2,7 +2,7 @@ use rusqlite::{Connection, Result};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
-const CURRENT_DB_VERSION: i32 = 2; // Updated for keyring migration
+const CURRENT_DB_VERSION: i32 = 3; // Updated for multi-protocol support (SSH, SFTP, RDP)
 
 /// Get the path to the SQLite database file
 pub fn get_db_path(app: &AppHandle) -> PathBuf {
@@ -71,7 +71,7 @@ fn set_db_version(conn: &Connection, version: i32) -> Result<()> {
 
 /// Initialize the database and create tables if they don't exist
 pub fn init_db(conn: &Connection) -> Result<()> {
-    // Create profiles table (version 2: with password column for fallback)
+    // Create profiles table (version 3: multi-protocol support)
     conn.execute(
         "CREATE TABLE IF NOT EXISTS profiles (
             id TEXT PRIMARY KEY,
@@ -82,6 +82,11 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             auth_type TEXT NOT NULL,
             password TEXT,
             profile_group TEXT,
+            protocol TEXT NOT NULL DEFAULT 'ssh',
+            rdp_domain TEXT,
+            rdp_width INTEGER,
+            rdp_height INTEGER,
+            rdp_color_depth INTEGER,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         )",
@@ -132,6 +137,24 @@ pub fn init_db(conn: &Connection) -> Result<()> {
             created_at INTEGER NOT NULL,
             UNIQUE(profile_id, macro_key)
         )",
+        [],
+    )?;
+
+    // Create SFTP bookmarks table
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS sftp_bookmarks (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            remote_path TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+        )",
+        [],
+    )?;
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sftp_bookmarks_profile_id ON sftp_bookmarks(profile_id)",
         [],
     )?;
 
@@ -198,6 +221,67 @@ fn migrate_v1_to_v2(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Migrate from version 2 to version 3 (add multi-protocol support)
+fn migrate_v2_to_v3(conn: &Connection) -> Result<()> {
+    println!("[Migration] Starting v2 → v3 migration (multi-protocol support)");
+
+    // Check if protocol column exists
+    let has_protocol_column: bool = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('profiles') WHERE name='protocol'",
+        [],
+        |row| {
+            let count: i32 = row.get(0)?;
+            Ok(count > 0)
+        },
+    )?;
+
+    if !has_protocol_column {
+        println!("[Migration] Adding protocol column (default: 'ssh')");
+        conn.execute("ALTER TABLE profiles ADD COLUMN protocol TEXT NOT NULL DEFAULT 'ssh'", [])?;
+        println!("[Migration] Protocol column added");
+    }
+
+    // Check and add RDP-related columns
+    let has_rdp_domain: bool = conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info('profiles') WHERE name='rdp_domain'",
+        [],
+        |row| {
+            let count: i32 = row.get(0)?;
+            Ok(count > 0)
+        },
+    )?;
+
+    if !has_rdp_domain {
+        println!("[Migration] Adding RDP-related columns");
+        conn.execute("ALTER TABLE profiles ADD COLUMN rdp_domain TEXT", [])?;
+        conn.execute("ALTER TABLE profiles ADD COLUMN rdp_width INTEGER", [])?;
+        conn.execute("ALTER TABLE profiles ADD COLUMN rdp_height INTEGER", [])?;
+        conn.execute("ALTER TABLE profiles ADD COLUMN rdp_color_depth INTEGER", [])?;
+        println!("[Migration] RDP columns added");
+    }
+
+    // Create SFTP bookmarks table (handled by init_db, but ensure it exists)
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS sftp_bookmarks (
+            id TEXT PRIMARY KEY,
+            profile_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            remote_path TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+        )",
+        [],
+    )?;
+
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sftp_bookmarks_profile_id ON sftp_bookmarks(profile_id)",
+        [],
+    )?;
+
+    println!("[Migration] v2 → v3 migration completed successfully");
+    Ok(())
+}
+
 /// Run all necessary migrations
 pub fn run_migrations(conn: &Connection) -> Result<()> {
     let current_version = get_db_version(conn)?;
@@ -212,6 +296,11 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     if current_version < 2 {
         migrate_v1_to_v2(conn)?;
         set_db_version(conn, 2)?;
+    }
+
+    if current_version < 3 {
+        migrate_v2_to_v3(conn)?;
+        set_db_version(conn, 3)?;
     }
 
     println!("[Migration] All migrations completed. DB version: {}", CURRENT_DB_VERSION);

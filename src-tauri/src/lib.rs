@@ -6,6 +6,7 @@ mod logger;
 mod macros;
 mod profile;
 mod settings;
+mod sftp;
 mod ssh;
 
 use std::sync::Mutex;
@@ -19,6 +20,7 @@ pub struct AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Setup logging to file
             if let Some(app_data) = app.path().app_data_dir().ok() {
@@ -39,6 +41,14 @@ pub fn run() {
             ssh::ssh_resize,
             ssh::ssh_close,
             ssh::ssh_exec,
+            sftp::sftp_connect,
+            sftp::sftp_list_dir,
+            sftp::sftp_download,
+            sftp::sftp_upload,
+            sftp::sftp_delete,
+            sftp::sftp_mkdir,
+            sftp::sftp_rename,
+            sftp::sftp_close,
             profile_create,
             profile_list,
             profile_get,

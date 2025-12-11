@@ -7,7 +7,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{command, Emitter, WebviewWindow, Runtime};
+use tauri::{command, Emitter, WebviewWindow};
 use uuid::Uuid;
 
 struct ShellSession {

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { ProfileList, ServerProfile } from "./ProfileList";
 import { SshTerminal } from "./Terminal";
+import { SFTPBrowser } from "./components/SFTPBrowser";
 import { X } from "lucide-react";
 
 interface Tab {
@@ -123,7 +124,7 @@ function App() {
           </div>
         )}
 
-        {/* Terminal Area */}
+        {/* Terminal/Browser Area */}
         <div className="relative flex-1">
           {/* 모든 탭을 렌더링하되, CSS로 숨김 처리 */}
           {tabs.map((tab) => (
@@ -133,7 +134,21 @@ function App() {
                 activeTabId === tab.id ? "block" : "hidden"
               }`}
             >
-              <SshTerminal profile={tab.profile} />
+              {/* 프로토콜별 컴포넌트 렌더링 */}
+              {tab.profile.protocol === "sftp" ? (
+                <SFTPBrowser sessionId={tab.id} profileId={tab.profile.id} />
+              ) : tab.profile.protocol === "rdp" ? (
+                <div className="flex h-full items-center justify-center text-gray-400">
+                  <div className="text-center">
+                    <h3 className="text-lg font-medium">RDP Support Coming Soon</h3>
+                    <p className="mt-2 text-sm text-gray-500">
+                      Remote Desktop Protocol support is under development
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <SshTerminal profile={tab.profile} />
+              )}
             </div>
           ))}
 

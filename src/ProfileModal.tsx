@@ -20,6 +20,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     user: "",
     password: "",
     profile_group: "Default",
+    protocol: "ssh", // Default protocol
+    // RDP-specific fields
+    rdp_domain: "",
+    rdp_width: "1920",
+    rdp_height: "1080",
+    rdp_color_depth: "24",
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +45,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           auth_type: "password",
           password: formData.password || null,
           profile_group: formData.profile_group || null,
+          protocol: formData.protocol,
+          // RDP-specific fields (null if not RDP)
+          rdp_domain: formData.protocol === "rdp" ? formData.rdp_domain || null : null,
+          rdp_width: formData.protocol === "rdp" ? parseInt(formData.rdp_width) : null,
+          rdp_height: formData.protocol === "rdp" ? parseInt(formData.rdp_height) : null,
+          rdp_color_depth: formData.protocol === "rdp" ? parseInt(formData.rdp_color_depth) : null,
         },
       });
 
@@ -50,6 +62,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         user: "",
         password: "",
         profile_group: "Default",
+        protocol: "ssh",
+        rdp_domain: "",
+        rdp_width: "1920",
+        rdp_height: "1080",
+        rdp_color_depth: "24",
       });
 
       onSuccess();
@@ -73,7 +90,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               Add New Connection
             </h2>
             <p className="mt-1 text-sm text-gray-400">
-              Configure your SSH server details
+              {formData.protocol === "ssh"
+                ? "Configure your SSH terminal connection"
+                : formData.protocol === "sftp"
+                ? "Configure your SFTP file transfer connection"
+                : "Configure your RDP remote desktop connection"}
             </p>
           </div>
           <button
@@ -98,6 +119,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               required
               placeholder="Production Server"
             />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium text-gray-300">Protocol</label>
+            <select
+              value={formData.protocol}
+              onChange={(e) => {
+                const newProtocol = e.target.value;
+                setFormData({
+                  ...formData,
+                  protocol: newProtocol,
+                  // Auto-adjust port based on protocol
+                  port: newProtocol === "ssh" || newProtocol === "sftp" ? "22" : newProtocol === "rdp" ? "3389" : formData.port
+                });
+              }}
+              className="w-full rounded-lg border border-gray-700 bg-gray-800/50 px-4 py-2.5 text-sm text-gray-100 transition-colors focus:border-blue-500 focus:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              required
+            >
+              <option value="ssh">🔧 SSH Terminal</option>
+              <option value="sftp">📁 SFTP File Transfer</option>
+              <option value="rdp">🖥️ RDP Remote Desktop</option>
+            </select>
           </div>
 
           <div>
@@ -172,6 +215,71 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               placeholder="Production, Development, etc."
             />
           </div>
+
+          {/* RDP-specific fields */}
+          {formData.protocol === "rdp" && (
+            <>
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-300">
+                  Domain <span className="text-gray-500">(optional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={formData.rdp_domain}
+                  onChange={(e) =>
+                    setFormData({ ...formData, rdp_domain: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-gray-700 bg-gray-800/50 px-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:border-blue-500 focus:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  placeholder="WORKGROUP or domain.local"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-300">Width</label>
+                  <input
+                    type="number"
+                    value={formData.rdp_width}
+                    onChange={(e) =>
+                      setFormData({ ...formData, rdp_width: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-gray-700 bg-gray-800/50 px-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:border-blue-500 focus:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    min="800"
+                    max="7680"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-300">Height</label>
+                  <input
+                    type="number"
+                    value={formData.rdp_height}
+                    onChange={(e) =>
+                      setFormData({ ...formData, rdp_height: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-gray-700 bg-gray-800/50 px-4 py-2.5 text-sm text-gray-100 placeholder-gray-500 transition-colors focus:border-blue-500 focus:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    min="600"
+                    max="4320"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-300">Color Depth</label>
+                <select
+                  value={formData.rdp_color_depth}
+                  onChange={(e) =>
+                    setFormData({ ...formData, rdp_color_depth: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-gray-700 bg-gray-800/50 px-4 py-2.5 text-sm text-gray-100 transition-colors focus:border-blue-500 focus:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                >
+                  <option value="16">16-bit (High Color)</option>
+                  <option value="24">24-bit (True Color)</option>
+                  <option value="32">32-bit (Highest Quality)</option>
+                </select>
+              </div>
+            </>
+          )}
 
           {error && (
             <div className="rounded-lg border border-red-500/20 bg-red-900/20 px-4 py-3 text-sm text-red-300">

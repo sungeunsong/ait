@@ -14,6 +14,12 @@ pub struct Profile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub password: Option<String>, // Fallback storage when keyring unavailable
     pub profile_group: Option<String>,
+    pub protocol: String, // "ssh", "sftp", "rdp"
+    // RDP-specific fields
+    pub rdp_domain: Option<String>,
+    pub rdp_width: Option<i32>,
+    pub rdp_height: Option<i32>,
+    pub rdp_color_depth: Option<i32>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -27,6 +33,17 @@ pub struct CreateProfileInput {
     pub auth_type: String,
     pub password: Option<String>,
     pub profile_group: Option<String>,
+    #[serde(default = "default_protocol")]
+    pub protocol: String,
+    // RDP-specific fields
+    pub rdp_domain: Option<String>,
+    pub rdp_width: Option<i32>,
+    pub rdp_height: Option<i32>,
+    pub rdp_color_depth: Option<i32>,
+}
+
+fn default_protocol() -> String {
+    "ssh".to_string()
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +55,12 @@ pub struct UpdateProfileInput {
     pub user: Option<String>,
     pub auth_type: Option<String>,
     pub profile_group: Option<String>,
+    pub protocol: Option<String>,
+    // RDP-specific fields
+    pub rdp_domain: Option<String>,
+    pub rdp_width: Option<i32>,
+    pub rdp_height: Option<i32>,
+    pub rdp_color_depth: Option<i32>,
 }
 
 /// Check if keyring should be used based on environment
@@ -190,51 +213,42 @@ pub fn create_profile(conn: &Connection, input: CreateProfileInput) -> Result<Pr
     let db_password = if let Some(ref password) = input.password {
         crate::log!("[Profile] Password provided (length: {} chars)", password.len());
         if *KEYRING_AVAILABLE {
-            // Store in keychain, don't store in DB
+            // Try to store in keychain
             crate::log!("[Profile] Attempting to store password in keychain for: {}", id);
             match store_password(&id, password) {
                 Ok(_) => {
                     crate::log!("[Profile] ✓ Password stored in keychain");
 
-                    // Small delay to let Windows Credential Manager sync
+                    // Verify it was actually stored
                     std::thread::sleep(std::time::Duration::from_millis(100));
-                    crate::log!("[Profile] Waiting 100ms for keychain sync...");
-
-                    // Immediately verify it was stored
                     match get_password(&id) {
-                        Ok(Some(retrieved)) => {
-                            crate::log!("[Profile] ✓ Verified: Password retrieval successful (length: {})", retrieved.len());
-                            if retrieved == *password {
-                                crate::log!("[Profile] ✓ Verified: Password matches!");
-                            } else {
-                                crate::log!("[Profile] ✗ WARNING: Retrieved password doesn't match!");
-                                crate::log!("[Profile] Expected: {}, Got: {}", password, retrieved);
-                            }
+                        Ok(Some(retrieved)) if retrieved == *password => {
+                            crate::log!("[Profile] ✓ Verified: Password successfully stored and retrieved");
+                            None // Don't store in DB
+                        }
+                        Ok(Some(_)) => {
+                            crate::log!("[Profile] ✗ WARNING: Retrieved password doesn't match!");
+                            crate::log!("[Profile] Falling back to database storage");
+                            Some(password.clone())
                         }
                         Ok(None) => {
                             crate::log!("[Profile] ✗ WARNING: Password not found after storing!");
-                            crate::log!("[Profile] This might be a Windows Credential Manager sync issue");
-
-                            // Try one more time after another delay
-                            std::thread::sleep(std::time::Duration::from_millis(200));
-                            crate::log!("[Profile] Retrying after 200ms...");
-                            match get_password(&id) {
-                                Ok(Some(_)) => crate::log!("[Profile] ✓ Retry successful!"),
-                                Ok(None) => crate::log!("[Profile] ✗ Retry failed - still no password"),
-                                Err(e) => crate::log!("[Profile] ✗ Retry error: {}", e),
-                            }
+                            crate::log!("[Profile] Falling back to database storage");
+                            Some(password.clone())
                         }
                         Err(e) => {
-                            crate::log!("[Profile] ✗ WARNING: Failed to retrieve password: {}", e);
+                            crate::log!("[Profile] ✗ Failed to verify password: {}", e);
+                            crate::log!("[Profile] Falling back to database storage");
+                            Some(password.clone())
                         }
                     }
                 }
                 Err(e) => {
                     crate::log!("[Profile] ✗ Failed to store in keychain: {}", e);
-                    return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(std::io::ErrorKind::Other, e))));
+                    crate::log!("[Profile] Falling back to database storage");
+                    Some(password.clone())
                 }
             }
-            None
         } else {
             // Store in database (fallback)
             crate::log!("[Profile] Storing password in database (keyring unavailable)");
@@ -254,13 +268,18 @@ pub fn create_profile(conn: &Connection, input: CreateProfileInput) -> Result<Pr
         auth_type: input.auth_type,
         password: db_password.clone(),
         profile_group: input.profile_group,
+        protocol: input.protocol,
+        rdp_domain: input.rdp_domain,
+        rdp_width: input.rdp_width,
+        rdp_height: input.rdp_height,
+        rdp_color_depth: input.rdp_color_depth,
         created_at: now,
         updated_at: now,
     };
 
     conn.execute(
-        "INSERT INTO profiles (id, name, host, port, user, auth_type, password, profile_group, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO profiles (id, name, host, port, user, auth_type, password, profile_group, protocol, rdp_domain, rdp_width, rdp_height, rdp_color_depth, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             &profile.id,
             &profile.name,
@@ -270,6 +289,11 @@ pub fn create_profile(conn: &Connection, input: CreateProfileInput) -> Result<Pr
             &profile.auth_type,
             &db_password,
             &profile.profile_group,
+            &profile.protocol,
+            &profile.rdp_domain,
+            &profile.rdp_width,
+            &profile.rdp_height,
+            &profile.rdp_color_depth,
             profile.created_at,
             profile.updated_at,
         ],
@@ -281,7 +305,7 @@ pub fn create_profile(conn: &Connection, input: CreateProfileInput) -> Result<Pr
 /// Get all profiles
 pub fn list_profiles(conn: &Connection) -> Result<Vec<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, host, port, user, auth_type, password, profile_group, created_at, updated_at
+        "SELECT id, name, host, port, user, auth_type, password, profile_group, protocol, rdp_domain, rdp_width, rdp_height, rdp_color_depth, created_at, updated_at
          FROM profiles
          ORDER BY profile_group, name",
     )?;
@@ -297,8 +321,13 @@ pub fn list_profiles(conn: &Connection) -> Result<Vec<Profile>> {
                 auth_type: row.get(5)?,
                 password: row.get(6)?,
                 profile_group: row.get(7)?,
-                created_at: row.get(8)?,
-                updated_at: row.get(9)?,
+                protocol: row.get(8)?,
+                rdp_domain: row.get(9)?,
+                rdp_width: row.get(10)?,
+                rdp_height: row.get(11)?,
+                rdp_color_depth: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -309,7 +338,7 @@ pub fn list_profiles(conn: &Connection) -> Result<Vec<Profile>> {
 /// Get a profile by ID
 pub fn get_profile(conn: &Connection, id: &str) -> Result<Option<Profile>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, host, port, user, auth_type, password, profile_group, created_at, updated_at
+        "SELECT id, name, host, port, user, auth_type, password, profile_group, protocol, rdp_domain, rdp_width, rdp_height, rdp_color_depth, created_at, updated_at
          FROM profiles
          WHERE id = ?1",
     )?;
@@ -325,8 +354,13 @@ pub fn get_profile(conn: &Connection, id: &str) -> Result<Option<Profile>> {
                 auth_type: row.get(5)?,
                 password: row.get(6)?,
                 profile_group: row.get(7)?,
-                created_at: row.get(8)?,
-                updated_at: row.get(9)?,
+                protocol: row.get(8)?,
+                rdp_domain: row.get(9)?,
+                rdp_width: row.get(10)?,
+                rdp_height: row.get(11)?,
+                rdp_color_depth: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
             })
         })
         .optional()?;
@@ -351,14 +385,19 @@ pub fn update_profile(conn: &Connection, input: UpdateProfileInput) -> Result<Pr
         auth_type: input.auth_type.unwrap_or(existing.auth_type),
         password: existing.password, // Keep existing password
         profile_group: input.profile_group.or(existing.profile_group),
+        protocol: input.protocol.unwrap_or(existing.protocol),
+        rdp_domain: input.rdp_domain.or(existing.rdp_domain),
+        rdp_width: input.rdp_width.or(existing.rdp_width),
+        rdp_height: input.rdp_height.or(existing.rdp_height),
+        rdp_color_depth: input.rdp_color_depth.or(existing.rdp_color_depth),
         created_at: existing.created_at,
         updated_at: now,
     };
 
     conn.execute(
         "UPDATE profiles
-         SET name = ?1, host = ?2, port = ?3, user = ?4, auth_type = ?5, profile_group = ?6, updated_at = ?7
-         WHERE id = ?8",
+         SET name = ?1, host = ?2, port = ?3, user = ?4, auth_type = ?5, profile_group = ?6, protocol = ?7, rdp_domain = ?8, rdp_width = ?9, rdp_height = ?10, rdp_color_depth = ?11, updated_at = ?12
+         WHERE id = ?13",
         params![
             &updated.name,
             &updated.host,
@@ -366,6 +405,11 @@ pub fn update_profile(conn: &Connection, input: UpdateProfileInput) -> Result<Pr
             &updated.user,
             &updated.auth_type,
             &updated.profile_group,
+            &updated.protocol,
+            &updated.rdp_domain,
+            &updated.rdp_width,
+            &updated.rdp_height,
+            &updated.rdp_color_depth,
             updated.updated_at,
             &updated.id,
         ],

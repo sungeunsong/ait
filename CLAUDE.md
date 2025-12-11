@@ -305,3 +305,325 @@ sqlite3 ~/.local/share/com.ait.dev/ait.db "SELECT cmd, COUNT(*) as freq FROM his
 │   🖥️  Dev Server (192.168.1.30)       │
 └─────────────────────────────────────────┘
 ```
+
+---
+
+## 🌟 최종 목표 및 확장 로드맵
+
+### 🎯 프로젝트 최종 비전
+**AIT를 SSH, SFTP, RDP를 모두 지원하는 통합 원격 접속 클라이언트로 발전**
+
+MobaXterm, Royal TSX 같은 상용 툴을 대체할 수 있는 오픈소스 대안을 목표로 하며,
+AI 보조 기능을 통해 차별화된 사용자 경험을 제공합니다.
+
+### 📊 프로토콜별 구현 계획
+
+| 프로토콜 | 상태 | 난이도 | 예상 기간 | 기술 스택 | 비고 |
+|---------|------|--------|-----------|-----------|------|
+| **SSH** | ✅ 완료 | - | - | `ssh2` | 터미널, 명령 히스토리, AI 연동 완료 |
+| **SFTP** | 📋 계획 | ⭐⭐☆☆☆ | 1-2주 | `ssh2` (내장) | 파일 브라우저, 드래그앤드롭 |
+| **RDP** | 📋 계획 | ⭐⭐⭐⭐☆ | 3-4주 | `rdp-rs` or FreeRDP | 화면 렌더링, 입력 처리 |
+
+---
+
+### 🗂️ Phase 2: SFTP 파일 전송 (예상: 1-2주)
+
+#### 기능 요구사항
+- **파일 브라우저**: 좌우 분할 (로컬 ↔ 리모트)
+- **업로드/다운로드**: 드래그 앤 드롭, 진행률 표시
+- **파일 작업**: 삭제, 이름 변경, 권한 변경, 디렉토리 생성
+- **북마크**: 자주 쓰는 리모트 경로 저장
+- **동기화**: 로컬 ↔ 리모트 폴더 동기화 (선택적)
+
+#### 구현 계획
+
+**Backend (Rust)**
+```rust
+// src-tauri/src/sftp.rs (신규)
+use ssh2::Session;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize)]
+pub struct FileInfo {
+    pub name: String,
+    pub size: u64,
+    pub is_dir: bool,
+    pub permissions: String,
+    pub modified: i64,
+}
+
+#[command]
+pub fn sftp_connect(session_id: String) -> Result<String, String>
+
+#[command]
+pub fn sftp_list_dir(sftp_id: String, path: String) -> Result<Vec<FileInfo>, String>
+
+#[command]
+pub fn sftp_download(sftp_id: String, remote: String, local: String) -> Result<(), String>
+
+#[command]
+pub fn sftp_upload(sftp_id: String, local: String, remote: String) -> Result<(), String>
+
+#[command]
+pub fn sftp_delete(sftp_id: String, path: String) -> Result<(), String>
+
+#[command]
+pub fn sftp_mkdir(sftp_id: String, path: String) -> Result<(), String>
+
+#[command]
+pub fn sftp_rename(sftp_id: String, old_path: String, new_path: String) -> Result<(), String>
+```
+
+**Frontend (React)**
+```tsx
+// src/components/SFTPBrowser.tsx (신규)
+interface SFTPBrowserProps {
+  sessionId: string;
+  profileId: string;
+}
+
+export function SFTPBrowser({ sessionId, profileId }: SFTPBrowserProps) {
+  // 양쪽 패널 (로컬 / 리모트)
+  // 파일 리스트, 드래그 앤 드롭
+  // 진행률 표시
+}
+```
+
+**DB 스키마 확장**
+```sql
+-- 프로필에 protocol 필드 추가
+ALTER TABLE profiles ADD COLUMN protocol TEXT DEFAULT 'ssh';
+-- 'ssh', 'sftp', 'rdp'
+
+-- SFTP 북마크 저장
+CREATE TABLE sftp_bookmarks (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT,
+  name TEXT,
+  remote_path TEXT,
+  created_at INTEGER
+);
+```
+
+---
+
+### 🖥️ Phase 3: RDP 원격 데스크톱 (예상: 3-4주)
+
+#### 기능 요구사항
+- **화면 렌더링**: Canvas로 RDP 화면 표시
+- **입력 처리**: 키보드, 마우스, 클립보드
+- **해상도 설정**: 창 크기에 맞춰 자동 조정
+- **색상 깊이**: 8/16/24bit 선택 가능
+- **클립보드 공유**: 텍스트 복사/붙여넣기
+- **드라이브 리다이렉션**: 로컬 파일을 RDP 세션에서 접근 (선택적)
+
+#### 기술적 도전 과제
+1. **화면 렌더링 성능**: 60fps 유지
+2. **입력 지연 최소화**: 키보드/마우스 이벤트 최적화
+3. **보안**: TLS 암호화, NLA 인증 지원
+4. **플랫폼별 차이**: Windows/Linux/macOS 호환성
+
+#### 구현 옵션
+
+**Option A: rdp-rs 크레이트 사용**
+```toml
+# Cargo.toml
+[dependencies]
+rdp = "0.1"
+```
+- 장점: Rust 네이티브, Tauri와 통합 쉬움
+- 단점: 성숙도 낮음, 기능 제한적
+
+**Option B: FreeRDP 래핑**
+```rust
+// src-tauri/src/rdp.rs
+// FreeRDP 라이브러리를 FFI로 호출
+#[command]
+pub fn rdp_connect(host: String, user: String, password: String) -> Result<String, String>
+```
+- 장점: 안정적, 기능 완전
+- 단점: 네이티브 바인딩 복잡
+
+**Option C: 웹 기반 프록시 (권장)**
+```
+Tauri App → Rust RDP Client (로컬) → WebSocket → React Canvas
+```
+- 장점: 크로스 플랫폼, 유지보수 쉬움
+- 단점: 추가 레이어로 인한 오버헤드
+
+#### Frontend 구현
+```tsx
+// src/components/RDPCanvas.tsx
+import { useRef, useEffect } from 'react';
+
+export function RDPCanvas({ sessionId }: { sessionId: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    // RDP 화면 데이터 수신 (WebSocket or Tauri event)
+    // Canvas에 렌더링
+    // 키보드/마우스 이벤트 전송
+  }, [sessionId]);
+
+  return <canvas ref={canvasRef} />;
+}
+```
+
+**DB 스키마 확장**
+```sql
+-- RDP 전용 설정 추가
+ALTER TABLE profiles ADD COLUMN rdp_domain TEXT;          -- Windows 도메인
+ALTER TABLE profiles ADD COLUMN rdp_width INTEGER;        -- 해상도
+ALTER TABLE profiles ADD COLUMN rdp_height INTEGER;
+ALTER TABLE profiles ADD COLUMN rdp_color_depth INTEGER;  -- 8, 16, 24
+```
+
+---
+
+### 🛠️ 공통 아키텍처 변경 사항
+
+#### 1. 프로토콜 추상화 계층
+```rust
+// src-tauri/src/protocol/mod.rs
+pub trait Protocol {
+    fn connect(&mut self) -> Result<String, String>;
+    fn disconnect(&mut self) -> Result<(), String>;
+    fn send_data(&mut self, data: Vec<u8>) -> Result<(), String>;
+}
+
+pub enum ProtocolType {
+    SSH(SSHSession),
+    SFTP(SFTPSession),
+    RDP(RDPSession),
+}
+```
+
+#### 2. 세션 관리자 통합
+```rust
+// src-tauri/src/session_manager.rs
+lazy_static! {
+    static ref SESSIONS: Mutex<HashMap<String, ProtocolType>> = Mutex::new(HashMap::new());
+}
+```
+
+#### 3. 프론트엔드 라우팅
+```tsx
+// src/App.tsx
+function SessionView({ sessionId }: { sessionId: string }) {
+  const protocol = useSessionProtocol(sessionId);
+
+  return (
+    <>
+      {protocol === 'ssh' && <Terminal sessionId={sessionId} />}
+      {protocol === 'sftp' && <SFTPBrowser sessionId={sessionId} />}
+      {protocol === 'rdp' && <RDPCanvas sessionId={sessionId} />}
+    </>
+  );
+}
+```
+
+#### 4. 프로필 UI 개선
+```tsx
+// 프로필 생성 시 프로토콜 선택
+<select name="protocol" onChange={handleProtocolChange}>
+  <option value="ssh">🔧 SSH Terminal</option>
+  <option value="sftp">📁 SFTP File Transfer</option>
+  <option value="rdp">🖥️ RDP Remote Desktop</option>
+</select>
+
+{/* 프로토콜별 옵션 동적 표시 */}
+{protocol === 'rdp' && (
+  <>
+    <input name="domain" placeholder="Domain (optional)" />
+    <select name="color_depth">
+      <option value="16">16-bit</option>
+      <option value="24">24-bit (True Color)</option>
+    </select>
+  </>
+)}
+```
+
+---
+
+### 📅 전체 로드맵 타임라인
+
+```
+[현재] MVP 1차 (SSH) ✅
+  ├─ SSH 터미널
+  ├─ 명령어 히스토리 & 자동완성
+  ├─ 프로필 관리
+  └─ AI 통합 (기본)
+
+[2-4주] Phase 2: SFTP 추가
+  ├─ Week 1: Backend SFTP 구현
+  ├─ Week 2: 파일 브라우저 UI
+  ├─ Week 3: 드래그앤드롭, 진행률
+  └─ Week 4: 테스트 & 버그 수정
+
+[5-9주] Phase 3: RDP 추가
+  ├─ Week 5-6: RDP 연결 & 렌더링 프로토타입
+  ├─ Week 7: 입력 처리 (키보드/마우스)
+  ├─ Week 8: 클립보드, 해상도 조정
+  └─ Week 9: 성능 최적화 & 안정화
+
+[10주~] Phase 4: 통합 & 고급 기능
+  ├─ 멀티 프로토콜 탭 관리
+  ├─ AI 기능 확장 (명령 추천, 스크립트 생성)
+  ├─ 터널링 (SSH → RDP, SSH → SFTP)
+  ├─ 매크로 & 자동화
+  └─ 클라우드 동기화 (프로필, 설정)
+```
+
+---
+
+### 🎯 성공 지표
+
+| 지표 | 목표 | 측정 방법 |
+|------|------|-----------|
+| **프로토콜 지원** | SSH ✅, SFTP, RDP | 기능 구현 완료 |
+| **성능** | RDP 30fps 이상 | 프레임 레이트 측정 |
+| **안정성** | 24시간 연속 세션 유지 | 스트레스 테스트 |
+| **사용성** | 프로토콜 간 전환 < 2초 | 사용자 테스트 |
+| **AI 정확도** | 명령 제안 정확도 80%+ | 사용자 피드백 |
+
+---
+
+### 💡 대안 기술 스택 (필요시)
+
+| 요구사항 | 대안 1 | 대안 2 | 권장 |
+|---------|--------|--------|------|
+| **RDP 구현** | rdp-rs | FreeRDP FFI | WebSocket 프록시 ⭐ |
+| **SFTP UI** | 커스텀 | react-file-manager | 커스텀 (경량화) ⭐ |
+| **Canvas 렌더링** | HTML Canvas | WebGL | Canvas ⭐ (호환성) |
+| **상태 관리** | Zustand | Redux | Zustand ⭐ (단순함) |
+
+---
+
+### 🔐 보안 고려사항
+
+#### SFTP
+- ✅ SSH 키 기반 인증 지원
+- ✅ 파일 권한 보존
+- ✅ 전송 중 암호화 (SSH 터널)
+
+#### RDP
+- ⚠️ NLA (Network Level Authentication) 필수
+- ⚠️ TLS 1.2+ 암호화
+- ⚠️ 자격 증명 저장 시 Keychain 사용
+- ⚠️ 클립보드 공유 시 민감 정보 경고
+
+---
+
+### 📚 참고 자료
+
+- **SSH/SFTP**: [ssh2 크레이트 문서](https://docs.rs/ssh2/)
+- **RDP**: [rdp-rs GitHub](https://github.com/citronneur/rdp-rs)
+- **FreeRDP**: [FreeRDP 공식 문서](https://www.freerdp.com/)
+- **Canvas 렌더링**: [MDN Canvas API](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API)
+- **유사 프로젝트**: MobaXterm, Royal TSX, Termius
+
+---
+
+**문서 업데이트**: 2025-12-11
+**작성자**: Claude Code
+**버전**: 1.0.0

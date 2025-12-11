@@ -12,6 +12,12 @@ export interface ServerProfile {
   password?: string; // Database fallback when keyring unavailable
   profile_group?: string;
   auth_type?: string;
+  protocol: string; // "ssh", "sftp", "rdp"
+  // RDP-specific fields
+  rdp_domain?: string;
+  rdp_width?: number;
+  rdp_height?: number;
+  rdp_color_depth?: number;
   created_at?: number;
   updated_at?: number;
 }
