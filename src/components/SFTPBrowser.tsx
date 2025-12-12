@@ -256,12 +256,17 @@ export const SFTPBrowser: React.FC<SFTPBrowserProps> = ({ sessionId: _sessionId,
 
     try {
       // Use Tauri dialog to select save location
+      console.log('[SFTP] Starting download for:', file.name);
       const { save } = await import('@tauri-apps/plugin-dialog');
       const savePath = await save({
         defaultPath: file.name,
       });
 
-      if (!savePath) return;
+      console.log('[SFTP] Selected save path:', savePath);
+      if (!savePath) {
+        console.log('[SFTP] Download cancelled by user');
+        return;
+      }
 
       await invoke('sftp_download', {
         sessionId: sftpSessionId,
@@ -269,8 +274,10 @@ export const SFTPBrowser: React.FC<SFTPBrowserProps> = ({ sessionId: _sessionId,
         localPath: savePath,
       });
 
+      console.log('[SFTP] Download complete:', savePath);
       alert('Download complete!');
     } catch (err) {
+      console.error('[SFTP] Download failed:', err);
       alert(`Download failed: ${err}`);
     }
   };
@@ -280,25 +287,33 @@ export const SFTPBrowser: React.FC<SFTPBrowserProps> = ({ sessionId: _sessionId,
     if (!sftpSessionId) return;
 
     try {
+      console.log('[SFTP] Opening file selection dialog...');
       const { open } = await import('@tauri-apps/plugin-dialog');
       const selected = await open({
         multiple: false,
       });
 
-      if (!selected) return;
+      console.log('[SFTP] Selected file:', selected);
+      if (!selected) {
+        console.log('[SFTP] Upload cancelled by user');
+        return;
+      }
 
       const fileName = selected.split('/').pop() || 'file';
       const remotePath = `${currentPath}/${fileName}`.replace('//', '/');
 
+      console.log('[SFTP] Uploading to:', remotePath);
       await invoke('sftp_upload', {
         sessionId: sftpSessionId,
         localPath: selected,
         remotePath,
       });
 
+      console.log('[SFTP] Upload complete');
       alert('Upload complete!');
       loadDirectory(currentPath);
     } catch (err) {
+      console.error('[SFTP] Upload failed:', err);
       alert(`Upload failed: ${err}`);
     }
   };
